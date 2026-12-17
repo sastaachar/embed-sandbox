@@ -23,7 +23,10 @@ const TYPES: Array<{ type: EmbedAction['type']; label: string; blurb: string }> 
   { type: 'run-code', label: 'Run custom code', blurb: 'JavaScript in an isolated sandbox; return a value' },
   { type: 'remount', label: 'Reload embed', blurb: 'Rebuild the frame and re-run its before-render code' },
   { type: 'update-embed', label: 'Update embed live (experimental)', blurb: 'Re-apply the config to the running frame — not public SDK API' },
+  { type: 'call-embed', label: 'Call embed method', blurb: 'resetPreRender(), destroy() and friends on the live instance' },
 ];
+
+const EMBED_METHODS = ['resetPreRender', 'destroy', 'hidePreRender', 'showPreRender'];
 
 const DEFAULT_CODE = 'return payload;';
 
@@ -48,6 +51,7 @@ function emptyAction(type: EmbedAction['type']): EmbedAction {
     case 'run-code': return { type, params: { code: DEFAULT_CODE } };
     case 'remount': return { type, params: {} };
     case 'update-embed': return { type, params: {} };
+    case 'call-embed': return { type, params: { method: 'resetPreRender' } };
     default: return { type, params: { url: 'https://' } };
   }
 }
@@ -263,6 +267,31 @@ function ActionRow(props: {
             {' '}In an ApiIntercept handler this <strong>must</strong> be conditional: rebuilding makes the app
             re-issue the call you are watching, and the page loops.
           </p>
+        </>
+      )}
+
+      {action.type === 'call-embed' && (
+        <>
+          <Field label="Method">
+            <select value={String(p.method ?? 'resetPreRender')} onChange={(e) => set({ method: e.target.value })}>
+              {EMBED_METHODS.map((m) => <option key={m} value={m}>{m}()</option>)}
+            </select>
+          </Field>
+          <Field label="On which">
+            <select
+              value={targets[0] ?? ''}
+              onChange={(e) => set({ targets: e.target.value ? [e.target.value] : undefined })}
+            >
+              <option value="">First embed on the page when it fires</option>
+              {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </Field>
+          <Field label="Delay (ms or {{variable}})">
+            <CommitInput
+              value={p.delay === undefined ? '' : String(p.delay)}
+              onCommit={(v) => set({ delay: v === '' ? undefined : /^\d+$/.test(v) ? Number(v) : v })}
+            />
+          </Field>
         </>
       )}
 

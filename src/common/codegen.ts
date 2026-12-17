@@ -71,6 +71,12 @@ function readExpr(s: string): string | null {
   return '`' + tpl + '`';
 }
 
+function withDelay(call: string, delay: unknown): string {
+  if (delay === undefined || delay === 0) return call;
+  const ms = typeof delay === 'string' ? `Number(${readExpr(delay) ?? JSON.stringify(delay)})` : String(delay);
+  return `setTimeout(() => { ${call} }, ${ms});`;
+}
+
 /** literal(), except {{token}} strings come out as store reads instead of quoted braces. */
 function literalReads(value: unknown, indent: number): string {
   const exprs: string[] = [];
@@ -482,6 +488,15 @@ export function generateCode(
           `${target}.trigger(HostEvent.UpdateEmbedParams, await ${target}.getUpdateEmbedParamsObject());`,
         ].join('\n'));
       }
+      case 'call-embed': {
+        if (!hasEmbeds) return null;
+        const targets = Array.isArray(p.targets) ? p.targets : [];
+        const idx = targets.length
+          ? (typeof targets[0] === 'number' ? targets[0] : embeds.findIndex((e) => e.name === targets[0]))
+          : 0;
+        const target = varOf.get(idx >= 0 ? idx : 0) ?? selfVar;
+        return withDelay(`${target}.${p.method}();`, p.delay);
+      }
       case 'nav': return `location.href = ${JSON.stringify(p.to)};`;
       case 'open-url': return `window.open(${JSON.stringify(p.url)}, ${JSON.stringify(p.target || '_blank')});`;
       default: return null; // modals are this runtime's own furniture
@@ -872,6 +887,8 @@ export function generateCode(
             ? `${targets[0]}.current.trigger(HostEvent.${pr.type}${payload})${sink};`
             : `[${targets.join(', ')}].forEach((e) => e.current.trigger(HostEvent.${pr.type}${payload}));`;
         }
+        case 'call-embed':
+          return withDelay(`${refsForTargets(pr.targets)[0]}.current.${pr.method}();`, pr.delay);
         case 'remount':
           usesRemount = true;
           return `setEmbedKey((n) => n + 1); // remount: React rebuilds the embed`;

@@ -1088,6 +1088,8 @@
       case 'update-embed':
         if (!reapplyAllowed(p, 'update-embed')) return false;
         return updateEmbedParams(p.targets, scope);
+      case 'call-embed':
+        return callEmbed(p, scope);
       case 'HostEvent':
       case 'host-event':
         return trigger(
@@ -1596,6 +1598,7 @@
     if (entry.spec.config && entry.spec.config.preRenderId) {
       entry.rendered = true;
       entry.embed.showPreRender();
+      diagShown(entry.spec.config.liveboardId);
     } else if (!entry.rendered) {
       entry.rendered = true;
       entry.embed.render();
@@ -1614,6 +1617,7 @@
           // Connected to a PreRendered iframe: hide it, never destroy it. The slot is
           // dropped so a revisit reconnects with a fresh showPreRender().
           entry.embed.hidePreRender();
+          diagHidden();
           if (entry.host.parentNode) entry.host.parentNode.removeChild(entry.host);
           delete slots[key];
         } else {
@@ -2235,6 +2239,7 @@
 
   function patchHostTriggers(lib) {
     var reloadWire = (lib.HostEvent && lib.HostEvent.Reload) || 'reload';
+    var coordsWire = lib.HostEvent && lib.HostEvent.VisibleEmbedCoordinates;
     ['LiveboardEmbed', 'SearchEmbed', 'SearchBarEmbed', 'AppEmbed', 'SpotterEmbed',
       'SpotterAgentEmbed', 'ConversationEmbed', 'PreRenderedLiveboardEmbed'].forEach(function (name) {
       var Cls = lib[name];
@@ -2248,6 +2253,7 @@
       var orig = proto.trigger;
       proto.trigger = function (event, payload) {
         if (devInTrigger) return orig.apply(this, arguments);
+        if (diag && !diag.shown && coordsWire && event === coordsWire) diag.hiddenCoords++;
         var label = embedLabel(this);
         var evName = hostEventMemberName(event);
         devPush('host', evName, label, payload);
@@ -2276,6 +2282,137 @@
         return out;
       };
     });
+  }
+
+  /*
+   * site.diagnostics: pre-render counters, published as the `diag` variable so a page can
+   * show {{diag.switches}} and the rest. "Hidden" means no embed on the page is showing
+   * the shared pre-render, which is when the app should hear nothing from the host.
+   */
+  var diag = null;
+  var DIAG_POLL_MS = 1000;
+  var BYTES_PER_MB = 1048576;
+  var lastDiag = '';
+
+  function startDiagnostics() {
+    if (diag || !M.project.diagnostics) return;
+    diag = {
+      shown: false, showing: null, switches: 0, resets: 0, hiddenCoords: 0,
+      teardownMs: null, teardownAt: null,
+    };
+    new MutationObserver(function (mutations) {
+      if (diag.teardownAt === null) return;
+      var gone = mutations.some(function (m) {
+        return Array.prototype.some.call(m.removedNodes, function (n) {
+          return n.nodeType === 1 && (n.tagName === 'IFRAME' || !!(n.querySelector && n.querySelector('iframe')));
+        });
+      });
+      if (!gone) return;
+      diag.teardownMs = Math.round(performance.now() - diag.teardownAt);
+      diag.teardownAt = null;
+      publishDiag();
+    }).observe(document.body, { childList: true, subtree: true });
+    setInterval(publishDiag, DIAG_POLL_MS);
+    publishDiag();
+  }
+
+  function clusterIframes() {
+    var origin;
+    try { origin = new URL(M.project.thoughtSpotHost).origin; } catch (err) { return 0; }
+    return Array.prototype.filter.call(document.querySelectorAll('iframe'), function (f) {
+      try { return new URL(f.src, location.href).origin === origin; } catch (err) { return false; }
+    }).length;
+  }
+
+  function publishDiag() {
+    if (!diag) return;
+    var mem = performance.memory;
+    var snap = {
+      showing: diag.shown ? (diag.showing || '(shown)') : 'hidden',
+      switches: diag.switches,
+      resets: diag.resets,
+      iframes: clusterIframes(),
+      hiddenCoords: diag.hiddenCoords,
+      teardown: diag.teardownMs === null ? '–' : diag.teardownMs + ' ms',
+      heap: mem ? Math.round(mem.usedJSHeapSize / BYTES_PER_MB) + ' MB' : 'n/a',
+    };
+    var json = JSON.stringify(snap);
+    if (json === lastDiag) return;
+    lastDiag = json;
+    store.set('diag', snap);
+  }
+
+  function diagShown(liveboardId) {
+    if (!diag) return;
+    diag.shown = true;
+    diag.switches++;
+    diag.showing = liveboardId || null;
+    publishDiag();
+  }
+
+  function diagHidden() {
+    if (!diag) return;
+    diag.shown = false;
+    publishDiag();
+  }
+
+  var EMBED_METHODS = ['resetPreRender', 'destroy', 'hidePreRender', 'showPreRender'];
+
+  /**
+   * Calls a public method on a live embed instance. With no targets it acts on whatever
+   * page is active when it fires, so a delayed call after a nav lands on the new page.
+   */
+  function callEmbed(p, scope) {
+    var delay = Number(typeof p.delay === 'string' ? interpolate(p.delay) : p.delay) || 0;
+    var fire = function () { return callEmbedNow(p, p.targets ? scope : active); };
+    if (delay <= 0) return fire();
+    return new Promise(function (resolve) { setTimeout(function () { resolve(fire()); }, delay); });
+  }
+
+  function callEmbedNow(p, sc) {
+    var method = p.method;
+    if (EMBED_METHODS.indexOf(method) < 0) {
+      console.warn('[' + NS + '] call-embed: unknown method "' + method + '"');
+      return false;
+    }
+    var entries = slotsFor(p.targets, sc);
+    // A page with no embed of its own can still reach the shared pre-render.
+    if (!entries.length && !p.targets) {
+      entries = Object.keys(slots).map(function (k) { return slots[k]; })
+        .filter(function (e) { return e.isPreRender; });
+    }
+    if (!entries.length) {
+      console.warn('[' + NS + '] call-embed: no embed matching ' + JSON.stringify(p.targets));
+      return false;
+    }
+    return Promise.all(entries.map(function (entry) {
+      if (typeof entry.embed[method] !== 'function') {
+        console.warn('[' + NS + '] call-embed: SDK ' + (M.project.sdkVersion || 'latest') + ' has no ' + method + '()');
+        return false;
+      }
+      var tearsDown = method === 'destroy' || method === 'resetPreRender';
+      if (diag && tearsDown) diag.teardownAt = performance.now();
+      if (method !== 'showPreRender') diagHidden();
+      devPush('host', method + '()', embedLabel(entry.embed), null);
+      var out;
+      try {
+        out = entry.embed[method]();
+      } catch (err) {
+        console.error('[' + NS + '] ' + method + '() failed', err);
+        return false;
+      }
+      if (method === 'destroy') {
+        if (entry.host && entry.host.parentNode) entry.host.parentNode.removeChild(entry.host);
+        delete slots[entry.key];
+      }
+      return Promise.resolve(out).then(function () {
+        if (diag && method === 'resetPreRender') { diag.resets++; publishDiag(); }
+        return true;
+      }, function (err) {
+        console.error('[' + NS + '] ' + method + '() failed', err);
+        return false;
+      });
+    }));
   }
 
   var devWired = typeof WeakSet === 'function' ? new WeakSet() : null;
@@ -2395,6 +2532,9 @@
           break;
         case 'update-embed':
           if (reapplyAllowed(p, 'update-embed')) updateEmbedParams(p.targets, scope);
+          break;
+        case 'call-embed':
+          callEmbed(p, scope);
           break;
         case 'run-code':
           runCode(p, { button: item.label || null }, 'button ' + (item.label || ''))
@@ -2629,6 +2769,7 @@
       }
       sdk = lib;
       patchHostTriggers(lib);
+      startDiagnostics();
 
       var wanted = M.project.authType || 'None';
       var TOKEN_AUTH = ['TrustedAuthToken', 'TrustedAuthTokenCookieless'];

@@ -5,7 +5,7 @@ export type EmbedType =
 
 export interface EmbedAction {
   type: 'set' | 'open-modal' | 'close-modal' | 'HostEvent' | 'nav' | 'open-url' | 'run-code'
-    | 'remount' | 'update-embed';
+    | 'remount' | 'update-embed' | 'call-embed';
   /** run-code carries { name, code, store?, timeout?, fallback? }. */
   params: Record<string, unknown>;
 }

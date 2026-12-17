@@ -5,7 +5,7 @@
  *
  * Bumped when the bundle changes so a stale copy is never served from cache.
  */
-export const BUILDER_VERSION = '41';
+export const BUILDER_VERSION = '42';
 
 import { MARKDOWN_SRC } from '../live/shell';
 

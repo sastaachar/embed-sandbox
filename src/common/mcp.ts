@@ -92,6 +92,8 @@ name and each action is { type, params }:
   remount      params { targets? } — rebuild the embed in place, re-running beforeRender
   update-embed params { targets? } — same, but pushed into the running frame via
                UpdateEmbedParams (not public SDK API; see "Actions")
+  call-embed   params { method, targets?, delay? } — call resetPreRender | destroy |
+               hidePreRender | showPreRender on the live instance (see "Actions")
   run-code     params { name, code, store?, timeout?, fallback? } — JavaScript run in an
                isolated sandbox with payload / variables / context in scope; \`return\` a JSON
                value and it lands in store. \`name\` is a JS identifier: generated code
@@ -162,7 +164,8 @@ authType: None | EmbeddedSSO | Cookieless | TrustedAuthTokenCookieless.
 embedDefaults is merged underneath every page's embed config.
 codeSandboxSrc: https URL of a self-hosted eval-sandbox page for run-code actions (optional).
 clusterProxy: true opens /api/projects/<id>/cluster/<path>, the authenticated relay custom
-  code uses to re-issue an intercepted call. Off by default; see "Custom code".`;
+  code uses to re-issue an intercepted call. Off by default; see "Custom code".
+diagnostics: true publishes pre-render counters as the \`diag\` variable; see "Actions".`;
 
 /**
  * The whole contract, written for an agent with NO other context. Served on GET /mcp
@@ -497,6 +500,24 @@ filter-state bugs are reproduced).
               UpdateEmbedParams host event are all internal, and it falls back to a rebuild
               on an SDK that does not expose them. Verified on SDK 1.51.2; use \`remount\`
               where a rebuild is acceptable.
+
+  call-embed  { method, targets?, delay? } — call a public method on the LIVE SDK instance:
+              resetPreRender | destroy | hidePreRender | showPreRender. Custom code cannot
+              do this: it runs in a cross-origin sandbox with no access to the instance.
+              Omit targets and it acts on the first embed of whatever page is active WHEN
+              IT FIRES; on a page with no embed it falls back to the shared pre-render's
+              own instance. delay is ms, or a {{token}} the visitor can change, so a button
+              [nav /lb/x, call-embed destroy delay {{destroyDelay}}] destroys mid-load.
+
+  Site flag diagnostics: true publishes pre-render counters as the \`diag\` variable,
+  refreshed every second — show them with value blocks keyed diag.<field>:
+    showing       the shown Liveboard id, or "hidden" when no embed shows the pre-render
+    switches      times a connecting embed showed the pre-render
+    resets        completed resetPreRender() calls
+    iframes       iframes on the page served by the cluster
+    hiddenCoords  VisibleEmbedCoordinates sent while hidden (should stay 0)
+    teardown      ms from destroy()/resetPreRender() to the old iframe leaving the DOM
+    heap          host-page JS heap (Chromium only; "n/a" elsewhere)
 
   \`when\` on either names a variable that must be TRUTHY for it to fire, and inside an
   ApiIntercept handler it is **required in practice**: rebuilding or re-configuring an embed

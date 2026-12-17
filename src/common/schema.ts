@@ -83,7 +83,7 @@ export interface EmbedAction {
    * `variables` and `context` in scope; its return value lands in params.store when set.
    */
   type: 'set' | 'open-modal' | 'close-modal' | 'HostEvent' | 'nav' | 'open-url' | 'run-code'
-    | 'remount' | 'update-embed';
+    | 'remount' | 'update-embed' | 'call-embed';
   params: Record<string, unknown>;
 }
 
@@ -237,6 +237,8 @@ export interface ProjectConfig {
    * requests as the connection user, so use a low-privilege one and turn this off after.
    */
   clusterProxy?: boolean;
+  /** Publishes pre-render counters as the `diag` variable ({{diag.switches}} and so on). */
+  diagnostics?: boolean;
 }
 
 /**
@@ -519,8 +521,11 @@ function cssLength(v: unknown, field: string): string {
 /** One vocabulary for both button clicks and embed events. */
 const ACTION_TYPES = new Set([
   'set', 'open-modal', 'close-modal', 'HostEvent', 'nav', 'open-url', 'run-code', 'remount',
-  'update-embed',
+  'update-embed', 'call-embed',
 ]);
+/** Public SDK methods a call-embed action may invoke on a live instance. */
+export const EMBED_METHODS = ['resetPreRender', 'destroy', 'hidePreRender', 'showPreRender'] as const;
+const MAX_CALL_DELAY_MS = 600000;
 /** Enough for a real handler, small enough that a document stays a document. */
 const MAX_CODE_LENGTH = 20000;
 /** A function name that would not compile, or would shadow what the wrapper provides. */
@@ -593,6 +598,14 @@ function validateAction(v: unknown, field: string, inEvent: boolean): EmbedActio
      * re-apply in an ApiIntercept handler is an infinite loop. This is the guard.
      */
     if (params.when !== undefined) out.when = valuePath(params.when, `${field}.params.when`);
+  } else if (type === 'call-embed') {
+    const method = str(params.method, `${field}.params.method`, 40);
+    if (!(EMBED_METHODS as readonly string[]).includes(method)) {
+      fail(`${field}.params.method must be one of ${EMBED_METHODS.join(', ')}`);
+    }
+    out.method = method;
+    if (params.targets !== undefined) out.targets = validateTargets(params.targets, `${field}.params.targets`);
+    if (params.delay !== undefined) out.delay = callDelay(params.delay, `${field}.params.delay`);
   } else if (type === 'run-code') {
     const code = str(params.code, `${field}.params.code`, MAX_CODE_LENGTH);
     if (!code.trim()) fail(`${field}.params.code must not be empty`);
@@ -632,6 +645,17 @@ function validateAction(v: unknown, field: string, inEvent: boolean): EmbedActio
     if (params.store !== undefined) out.store = valueKey(params.store, `${field}.params.store`);
   }
   return { type: type as EmbedAction['type'], params: out };
+}
+
+/** Milliseconds, or a {{token}} the visitor can change. */
+function callDelay(v: unknown, field: string): number | string {
+  if (typeof v === 'number') {
+    if (!Number.isInteger(v) || v < 0 || v > MAX_CALL_DELAY_MS) {
+      fail(`${field} must be a whole number of milliseconds from 0 to ${MAX_CALL_DELAY_MS}`);
+    }
+    return v;
+  }
+  return str(v, field, 100);
 }
 
 /** Names or indices. Omitted means every embed on the page. */
@@ -1212,6 +1236,7 @@ export function validateProjectConfig(v: unknown): ProjectConfig {
   if (raw.clusterProxy !== undefined) {
     out.clusterProxy = optBool(raw.clusterProxy, 'clusterProxy');
   }
+  if (raw.diagnostics !== undefined) out.diagnostics = optBool(raw.diagnostics, 'diagnostics');
   if (raw.themeEmbed !== undefined) out.themeEmbed = optBool(raw.themeEmbed, 'themeEmbed');
   if (raw.live !== undefined) out.live = optBool(raw.live, 'live');
   return out;
