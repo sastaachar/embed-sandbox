@@ -2392,7 +2392,9 @@
       }
       var tearsDown = method === 'destroy' || method === 'resetPreRender';
       if (diag && tearsDown) diag.teardownAt = performance.now();
-      if (method !== 'showPreRender') diagHidden();
+      // resetPreRender keeps whatever visibility the pre-render had.
+      if (method === 'destroy' || method === 'hidePreRender') diagHidden();
+      else if (method === 'showPreRender') diagShown(entry.spec.config && entry.spec.config.liveboardId);
       devPush('host', method + '()', embedLabel(entry.embed), null);
       var out;
       try {
