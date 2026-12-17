@@ -462,21 +462,36 @@ body.dragging-any .embed-host { pointer-events: none; }
 .map-pane { display: flex; flex-direction: column; min-width: 0; }
 .map-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .map-head h2 { margin: 0; font-size: 13px; }
-.map-legend { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.map-legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--muted); }
+.map-legend .checkline { display: inline-flex; align-items: center; gap: 6px; }
 .map-legend i { width: 18px; height: 0; border-top: 2px solid var(--accent); display: inline-block; }
-.map-legend i.k-var { border-top-style: dashed; border-color: var(--ok); }
-.map-scroll { flex: 1; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+.map-legend i.k-var { border-top-style: dotted; border-color: var(--ok); }
+.map-scroll {
+  flex: 1; overflow: auto; border: 1px solid var(--line); border-radius: var(--r);
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, var(--line) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+}
 .map-svg { display: block; }
-.map-svg .node rect { fill: var(--bg); stroke: var(--line); }
-.map-svg .node:hover rect, .map-svg .node.on rect { stroke: var(--accent); }
-.map-svg .node { cursor: pointer; }
-.map-svg .node .t { font-size: 13px; font-weight: 600; fill: var(--ink); }
+.map-svg .node { cursor: pointer; outline: none; }
+.map-svg .node .box { fill: var(--panel); stroke: var(--line); filter: drop-shadow(0 1px 2px rgba(16, 24, 40, .12)); transition: stroke .12s; }
+.map-svg .node .bar { fill: var(--muted); opacity: .5; }
+.map-svg .node.has-embed .bar { fill: var(--accent); opacity: 1; }
+.map-svg .node:hover .box, .map-svg .node.on .box, .map-svg .node:focus-visible .box { stroke: var(--accent); stroke-width: 1.5; }
+.map-svg .node .t { font-size: 13.5px; font-weight: 650; fill: var(--ink); letter-spacing: -.01em; }
 .map-svg .node .p { font-size: 11.5px; fill: var(--muted); font-family: ui-monospace, Menlo, monospace; }
-.map-svg .node .m { font-size: 11px; fill: var(--muted); }
-.map-svg .edge path { fill: none; stroke: var(--accent); stroke-width: 1.6; }
-.map-svg .edge.var path { stroke: var(--ok); stroke-dasharray: 5 4; }
-.map-svg .edge marker path, .map-svg #arrow path { fill: var(--accent); stroke: none; }
-.map-svg .edge.dim { opacity: .12; }
+.map-svg .node .m { font-size: 10.5px; fill: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.map-svg .edge { transition: opacity .12s; }
+.map-svg .edge path { fill: none; stroke: var(--accent); stroke-width: 1.75; }
+.map-svg .edge.var path { stroke: var(--ok); stroke-width: 1.5; stroke-dasharray: 1 5; stroke-linecap: round; }
+.map-svg .edge.on path { stroke-width: 2.25; }
+.map-svg #arrow path { fill: var(--accent); stroke: none; }
+.map-svg .edge .lbl rect { fill: var(--panel); stroke: var(--accent); stroke-width: 1; }
+.map-svg .edge.var .lbl rect { stroke: var(--ok); }
+.map-svg .edge .lbl text { font-size: 10.5px; fill: var(--ink); font-family: ui-monospace, Menlo, monospace; }
+.map-svg .edge .lbl { opacity: 0; transition: opacity .12s; }
+.map-svg .edge.on .lbl { opacity: 1; }
+.map-svg .edge.dim { opacity: .1; }
 
 /* -------------------------------------------------------------- action picker */
 .props-sub { font-size: 12px; margin: 16px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
